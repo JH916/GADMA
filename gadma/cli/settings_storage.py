@@ -1,6 +1,7 @@
 import os
 import ruamel.yaml
 import numpy as np
+from ruamel.yaml import YAML
 from . import settings
 from . import citations
 from .. import demes_available, momi_available
@@ -29,6 +30,7 @@ import numbers
 import inspect
 from keyword import iskeyword
 from inspect import signature
+from io import StringIO
 
 HOME_DIR = os.path.abspath(os.path.dirname(os.path.realpath(__file__)))
 PARAM_TEMPLATE = os.path.join(HOME_DIR, "params_template")
@@ -1036,14 +1038,13 @@ class SettingsStorage(object):
         if param_file is None and extra_param_file is None:
             return self
         loaded_dict = {}
+        yaml = YAML(typ="rt")
         if param_file is not None:
             with open(param_file, encoding="utf-8") as fl:
-                loaded_dict = ruamel.yaml.load(fl,
-                                               ruamel.yaml.RoundTripLoader)
+                loaded_dict = yaml.load(fl) or {}
         if extra_param_file is not None:
             with open(extra_param_file, encoding="utf-8") as fl:
-                extra_dict = ruamel.yaml.load(fl,
-                                              ruamel.yaml.RoundTripLoader)
+                extra_dict = yaml.load(fl) or {}
             loaded_dict = {**loaded_dict, **extra_dict}
 
         for key in loaded_dict:
@@ -1103,10 +1104,12 @@ class SettingsStorage(object):
         saved_attrs = []
         for filename, template in zip([params_file, extra_params_file],
                                       [PARAM_TEMPLATE, EXTRA_PARAM_TEMPLATE]):
+
+            yaml = YAML(typ="rt")
+
             with open(template, encoding="utf-8") as fl:
                 readed_template = fl.read()
-            loaded_template = ruamel.yaml.load(readed_template,
-                                               ruamel.yaml.RoundTripLoader)
+            loaded_template = yaml.load(readed_template) or {}
             for key_name in loaded_template:
                 attr_name = key_name.lower()
                 attr_name = attr_name.replace("' ", '_')
@@ -1143,14 +1146,11 @@ class SettingsStorage(object):
                 else:
                     value = u'False'
                 return self.represent_scalar(u'tag:yaml.org,2002:bool', value)
-            ruamel.yaml.RoundTripRepresenter.add_representer(type(None),
-                                                             my_represent_none)
-            ruamel.yaml.RoundTripRepresenter.add_representer(bool,
-                                                             my_represent_bool)
+            yaml.representer.add_representer(type(None), my_represent_none)
+            yaml.representer.add_representer(bool, my_represent_bool)
+            yaml.default_flow_style = True
             with open(filename, 'w', encoding="utf-8") as fl:
-                ruamel.yaml.dump(loaded_template, fl,
-                                 default_flow_style=True,
-                                 Dumper=ruamel.yaml.RoundTripDumper)
+                yaml.dump(loaded_template, fl)
         # save missed attributes at the end of extra file
         final_dict = dict()
         with open(extra_params_file, 'a', encoding="utf-8") as fl:
@@ -1168,7 +1168,10 @@ class SettingsStorage(object):
                 if isinstance(value, np.ndarray):
                     value = value.tolist()
                 final_dict[attr_name] = value
-            fl.write(ruamel.yaml.dump(final_dict, default_flow_style=False))
+            yaml.default_flow_style = False
+            stream = StringIO()
+            yaml.dump(final_dict, stream)
+            fl.write(stream.getvalue())
 
     def get_global_optimizer(self):
         """
